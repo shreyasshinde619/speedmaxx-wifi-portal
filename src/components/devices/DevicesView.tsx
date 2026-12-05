@@ -242,17 +242,17 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
           {showBridgeSetup && (
             <div className="space-y-2 border-t border-slate-200/70 dark:border-slate-700 pt-2 text-[11px] text-slate-600 dark:text-slate-300">
               <p>
-                Browsers cannot directly scan router ARP/DHCP tables without a router API or local bridge. Run{' '}
+                Backend scans the local router/OS ARP neighbor table via{' '}
                 <code className="rounded bg-slate-200 dark:bg-slate-700 px-1.5 py-0.5 font-mono-num">
-                  node scripts/router-sync-bridge.mjs
+                  /api/devices/sync-lan
                 </code>{' '}
-                on the host PC (or point to your TR-069 / router JSON endpoint) to load real LAN-connected IPs & MACs:
+                (or point to your TR-069 / router JSON endpoint) to load real LAN-connected IPs & MACs:
               </p>
               <input
                 type="text"
                 value={bridgeUrl}
                 onChange={(e) => setBridgeUrl(e.target.value)}
-                placeholder="http://localhost:8787/api/devices"
+                placeholder="/api/devices/sync-lan"
                 className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-mono-num text-xs text-slate-900 dark:text-white focus:border-orange-500 focus:outline-none"
               />
             </div>
