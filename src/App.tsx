@@ -101,6 +101,23 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [activeTab]);
 
+  // Hydrate live state from Express backend database on load
+  useEffect(() => {
+    let mounted = true;
+    void portalService.fetchBootstrap().then((data) => {
+      if (!mounted || !data) return;
+      setPlans(data.plans);
+      setAdminSubscribers(data.subscribers);
+      setDevices(data.devices);
+      setWifiConfig(data.wifiConfig);
+      setGuestConfig(data.guestWifiConfig);
+      setTickets(data.tickets);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   // Listen for cross-tab or Admin sync updates
   useEffect(() => {
     const syncAll = () => {
@@ -244,6 +261,7 @@ export function App() {
     if (!target) return;
     const nextTrusted = !target.isTrusted;
     setDevices((prev) => prev.map((d) => (d.id === deviceId ? { ...d, isTrusted: nextTrusted } : d)));
+    void portalService.patchDevice(deviceId, { isTrusted: nextTrusted });
     notify(
       'info',
       nextTrusted ? 'Marked as Trusted' : 'Removed from Trusted',
@@ -279,13 +297,14 @@ export function App() {
   };
 
   const handleQuickToggleGuest = () => {
-    const nextEnabled = !guestConfig.enabled;
-    setGuestConfig((prev) => ({ ...prev, enabled: nextEnabled }));
+    const nextGuest = { ...guestConfig, enabled: !guestConfig.enabled };
+    setGuestConfig(nextGuest);
+    void portalService.saveGuestWifiConfig(nextGuest).catch(() => {});
     notify(
-      nextEnabled ? 'success' : 'info',
-      nextEnabled ? 'Guest Wi-Fi Enabled' : 'Guest Wi-Fi Disabled',
-      nextEnabled
-        ? `"${guestConfig.ssid}" active with ${guestConfig.speedLimitMbps} Mbps cap.`
+      nextGuest.enabled ? 'success' : 'info',
+      nextGuest.enabled ? 'Guest Wi-Fi Enabled' : 'Guest Wi-Fi Disabled',
+      nextGuest.enabled
+        ? `"${nextGuest.ssid}" active with ${nextGuest.speedLimitMbps} Mbps cap.`
         : 'Visitor access turned off.'
     );
   };
@@ -307,7 +326,11 @@ export function App() {
   };
 
   const handleCompletePayment = async (planId: string, paymentLabel: string) => {
-    const res = await portalService.rechargeOrSwitchPlan(planId, subscriber.subscriberId);
+    const res = await portalService.rechargeOrSwitchPlan(
+      planId,
+      subscriber.subscriberId,
+      paymentLabel
+    );
     setAdminSubscribers(loadSyncedSubscribers());
     notify(
       'success',
@@ -321,8 +344,8 @@ export function App() {
     if (!result) {
       notify(
         'warning',
-        'Router Bridge Not Reachable',
-        'Start "node scripts/router-sync-bridge.mjs" on your PC or enter a valid Router JSON API URL.'
+        'No LAN Devices Found / Bridge Offline',
+        'Ensure the Node backend is running on your Wi-Fi network or enter a Router JSON API URL.'
       );
       return;
     }
