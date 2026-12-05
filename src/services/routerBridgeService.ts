@@ -7,7 +7,7 @@ export interface RouterBridgeStatus {
   message: string;
 }
 
-export const DEFAULT_ROUTER_BRIDGE_URL = 'http://localhost:8787/api/devices';
+export const DEFAULT_ROUTER_BRIDGE_URL = '/api/devices/sync-lan';
 const BRIDGE_URL_STORAGE_KEY = 'speedmaxx_router_bridge_url';
 
 export function getSavedRouterBridgeUrl(): string {
@@ -19,20 +19,22 @@ export function saveRouterBridgeUrl(url: string): void {
   localStorage.setItem(BRIDGE_URL_STORAGE_KEY, url.trim() || DEFAULT_ROUTER_BRIDGE_URL);
 }
 
-/**
- * Attempts to fetch real connected LAN/Wi-Fi devices and per-device traffic
- * from a local Router Bridge or ISP TR-069 ACS API.
- */
 export async function fetchLiveRouterDevices(endpointUrl: string): Promise<{
   devices: ConnectedDevice[];
   status: RouterBridgeStatus;
 } | null> {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 2200);
+  const timer = window.setTimeout(() => controller.abort(), 3000);
   try {
-    const res = await fetch(endpointUrl, { cache: 'no-store', signal: controller.signal });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { devices?: ConnectedDevice[]; gatewayIp?: string };
+    const isBackendSync = endpointUrl.trim() === '/api/devices/sync-lan';
+    const res = await fetch(endpointUrl, {
+      method: isBackendSync ? 'POST' : 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) return null;
+    const data = (await res.json()) as { devices?: ConnectedDevice[] };
     if (!Array.isArray(data.devices)) return null;
     return {
       devices: data.devices,
@@ -50,9 +52,6 @@ export async function fetchLiveRouterDevices(endpointUrl: string): Promise<{
   }
 }
 
-/**
- * Returns truthful info about the current browser device running this portal.
- */
 export function getCurrentBrowserDeviceSummary(): {
   label: string;
   platform: string;

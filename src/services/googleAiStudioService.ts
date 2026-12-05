@@ -70,7 +70,7 @@ ${planLines}
 
 Guidelines:
 - Keep responses brief (2-5 short bullet points or sentences).
-- Reference actual numbers from their telemetry when diagnosing Wi-Fi/optical issues (e.g., optical RX power between -14 dBm and -25 dBm is healthy; below -27 dBm indicates a fiber bend/splice loss).
+- Reference actual numbers from their telemetry when diagnosing Wi-Fi/optical issues.
 - Never reveal raw passwords or fabricate transactions.`;
 }
 
@@ -88,6 +88,26 @@ export async function testAiStudioConnection(
   model: GeminiModelId = DEFAULT_GEMINI_MODEL
 ): Promise<{ ok: boolean; reply: string }> {
   const cleanKey = apiKey.trim();
+
+  // Prefer server-side proxy so Render GEMINI_API_KEY also works cleanly
+  try {
+    const backendRes = await fetch('/api/ai/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apiKey: cleanKey, model }),
+    });
+    const contentType = backendRes.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const data = (await backendRes.json()) as { ok?: boolean; reply?: string; error?: string };
+      if (!backendRes.ok) throw new Error(data.error || `Server AI error (${backendRes.status})`);
+      return { ok: true, reply: data.reply || 'Connected' };
+    }
+  } catch (err) {
+    if (err instanceof Error && !err.message.includes('Failed to fetch')) {
+      throw err;
+    }
+  }
+
   if (!cleanKey) {
     throw new Error('Please enter your Google AI Studio API key.');
   }
@@ -105,9 +125,10 @@ export async function testAiStudioConnection(
   if (!res.ok) {
     throw new Error(data.error?.message || `Google AI Studio returned HTTP ${res.status}`);
   }
-
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || 'Connected';
-  return { ok: true, reply: text };
+  return {
+    ok: true,
+    reply: data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || 'Connected',
+  };
 }
 
 export async function askSpeedmaxxAi(
@@ -117,6 +138,33 @@ export async function askSpeedmaxxAi(
 ): Promise<string> {
   const apiKey = (options?.apiKey ?? getSavedAiStudioApiKey()).trim();
   const model = options?.model ?? getSavedGeminiModel();
+  const systemInstruction = buildSystemInstruction(ctx);
+
+  // Try backend proxy first (keeps Render GEMINI_API_KEY private on server)
+  try {
+    const backendRes = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: prompt.trim(),
+        systemInstruction,
+        apiKey: apiKey || undefined,
+        model,
+      }),
+    });
+    const contentType = backendRes.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const data = (await backendRes.json()) as { reply?: string; error?: string };
+      if (!backendRes.ok) {
+        throw new Error(data.error || `Backend AI error (${backendRes.status})`);
+      }
+      if (data.reply) return data.reply;
+    }
+  } catch (err) {
+    if (err instanceof Error && !err.message.includes('Failed to fetch')) {
+      throw err;
+    }
+  }
 
   if (!apiKey) {
     throw new Error('Google AI Studio API key is not configured yet.');
@@ -127,14 +175,9 @@ export async function askSpeedmaxxAi(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      systemInstruction: {
-        parts: [{ text: buildSystemInstruction(ctx) }],
-      },
+      systemInstruction: { parts: [{ text: systemInstruction }] },
       contents: [{ role: 'user', parts: [{ text: prompt.trim() }] }],
-      generationConfig: {
-        temperature: 0.4,
-        maxOutputTokens: 450,
-      },
+      generationConfig: { temperature: 0.4, maxOutputTokens: 450 },
     }),
   });
 
@@ -144,8 +187,6 @@ export async function askSpeedmaxxAi(
   }
 
   const reply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-  if (!reply) {
-    throw new Error('Empty response received from Gemini.');
-  }
+  if (!reply) throw new Error('Empty response received from Gemini.');
   return reply;
 }
